@@ -26,6 +26,8 @@ DSH（DeepSeek Harness）web 插件：新会话（hero）屏上的 GitHub 风格
   - bundle 里 `require("react-dom")` 只服务这个 portal（DSH 0.2.0 的客户端模块注册表仍提供 `react` / `react/jsx-runtime` / `react-dom` / `react-dom/client`）；`scripts/smoke.mjs` 的 fakeRequire 会跨 profiles / repo 两棵 node_modules 解析它——**0.2.0 起 DSH 安装里不再有 `node_modules/react`**（React 打进 web frontend dist），所以本机跑 smoke 前要先 `npm install --no-save --no-package-lock react@18.3.1 react-dom@18.3.1`（CI 的 publish.yml 已经这么做）
   - 排布：`标题 · 统计… · ‹ › 步进器 · 年|月分段 … 刷新 · ⚙`（步进器和分段按钮成对，刷新与 ⚙ 收在行尾）
   - 视图：`buildGrid()`（年，53 列 × 7 行）/ `buildMonthGrid()`（月，7 列 × 5–6 行 + 日号），`levelOf()` 绝对阈值分档，`shiftMonthKey()` 月游标步进；默认视图来自 `defaultView` 设置
+  - `CellTooltip` —— 单元格明细浮层（0.6.0）：`TokenHeatmap` 持有 `tip = { cell, detail, rect }`，鼠标进入/聚焦某格时用 `getBoundingClientRect()` 抓 box，portal 到 `document.body`、`position:fixed`，`useLayoutEffect` 里量完面板再放置（上方放不下翻到下方、左右钳制 12px）；离开格子 160ms 后才隐藏（`tipTimer`），指针进入浮层 `onEnter` 取消；**页面滚动/缩放直接隐藏**（位置绑在 box 上，不追）。内容来自 `buildDayDetails()` 的 `details` + `modelRows()`；模型列表 `max-height:142px` 可滚，`key={models-${date}}` 让切日期复位滚动；长名跑马灯在 `useLayoutEffect` 里量 `scrollWidth-clientWidth` 后设 `--thm-marquee-shift/-duration`。**键盘**：roving tabindex（`focusKey`，整张图一个 tab 停靠点），方向键在 `onGridKeyDown` 里按 `data-day` 找下一格 `.focus()`，Esc 关闭
+  - `buildDayDetails()` 是渲染的唯一数据入口（单次遍历产出 `details` / `tokensByDay` / `minYear` / `minMonth` / `todayTokens` / `monthTokens`）——**不要退回多次 `for (const day of data?.days)`**，性能与浮层数据都靠它
 - `scripts/*.mjs` — 自包含 smoke（mock ctx / mock settings scope / 临时 DSH_HOME）+ 文档截图工具链（见「修改守则」）
 
 ## 兼容性（重要，改代码前必读）
@@ -57,9 +59,11 @@ DSH（DeepSeek Harness）web 插件：新会话（hero）屏上的 GitHub 风格
   - **缓存格式版本**：per-session 折叠状态的字段变了（如 0.4.1 的 `skipUntil`）就必须 bump `CACHE_VERSION`，否则旧缓存里已双计的天数会留着且与新折叠口径混在一起
 - **settings 归谁管（重要）**：0.2.0 起**没有** `settings.register` / `settings.get`——**导出的 `Config` 就是表单与持久化管道**，以 profile entry id 为键；Host 侧读配置走 `entryConfig()`（`settings.describe()`），写走 `settings.update()`，客户端走 `ctx.configForms.get("token-heatmap")`。三处字面量必须一致（bundle patch 的 `id` = Host `SETTINGS_NAMESPACE` = 客户端 `SETTINGS_NS`），`scripts/settings-smoke.mjs` 有断言盯着 Host 常量与 patch id；`settings.plugin.item` 那张卡自 0.4.0 起就不注册（配置在卡片 ⚙ 面板里）
 - **DSH STORE 的 protectedDsh 信号**（客户端访问内置 UI/统计）是设计使然，README 已披露，保持现状
+- **DSH 0.2.3 备忘（cordis 4.2，issue #5）**：插件 ctx 代理对未 `inject` 的服务属性**同步抛错**（`cannot get property "<name>" without inject`）→ 0.5.5 在 0.2.3-alpha.2 激活失败（`fiberPhase: failed`）。0.6.0 起 `ctx.root` 一律经 `loaderOf()` 读取（拿不到 Loader 就跳过 `loader.await()`）；本机仍是 `0.2.2-rc.4`，**0.2.3 线尚未实机验收**，所以 `dshReleases` 里没有 0.2.3（`^0.2.0-rc.2` 已覆盖它，安装与市场筛选不受影响），验收后再补声明
 
 ## 修改守则
 
+- **读 `ctx.root` 一律走 `loaderOf(ctx)`**（lib/index.js 的 try/catch 包装）：DSH 0.2.3 的 cordis 4.2 在插件 ctx 上把未 `inject` 的属性当服务解析并**同步抛错**，`ctx.root?.x` 的可选链拦不住，0.5.5 就是这样在 0.2.3-alpha.2 上激活失败的（issue #5）。同一条规则适用于任何没写进 `inject` 的服务属性
 - 服务端读 session 事件**必须走 `liveSessionEvents()`**（不要直接碰 `session.events`）
 - 不要试图在 rc.1 上"恢复" persisted 会话枚举——官方没有公开 API，降级路径是有意为之
 - client 保持手写 bundle 格式与 `data-plugin-css` 通道；组件是 React 组件（返回 JSX 元素，不要返回 DOM 节点）

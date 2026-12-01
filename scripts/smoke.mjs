@@ -134,6 +134,41 @@ const exports = loaded.factory(fakeRequire);
 check("factory exports buildGrid/levelOf", typeof exports.buildGrid === "function" && typeof exports.levelOf === "function");
 check("apply/inject exported", typeof exports.apply === "function" && Array.isArray(exports.inject));
 check("settings panel exported", typeof exports.TokenHeatmapInlineSettings === "function");
+check("cell tooltip exported", typeof exports.CellTooltip === "function");
+check("per-day detail folded in one pass", (() => {
+	const now = new Date(2026, 10, 23, 12, 0, 0).getTime();
+	const days = [
+		{ date: "2025-12-31", tokens: 10, inputTokens: 4, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0, models: [] },
+		{ date: "2026-11-02", tokens: 30, inputTokens: 10, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0, models: [] },
+		{ date: "2026-11-23", tokens: 100, inputTokens: 40, outputTokens: 60, cacheReadTokens: 0, cacheWriteTokens: 0, models: [] }
+	];
+	const info = exports.buildDayDetails(days, now);
+	return info.minYear === 2025
+		&& info.minMonth === "2025-12"
+		&& info.todayTokens === 100
+		&& info.monthTokens === 130
+		&& info.tokensByDay.get("2026-11-02") === 30
+		&& info.details.get("2025-12-31").tokens === 10
+		&& exports.buildDayDetails(undefined, now).todayTokens === 0;
+})());
+check("tooltip model rows: sorted, shares, junk dropped", (() => {
+	const rows = exports.modelRows({ tokens: 50, models: [
+		{ model: "small", tokens: 10 },
+		{ model: "big", tokens: 40 },
+		{ model: "", tokens: 99 },
+		{ nope: true },
+		null
+	] });
+	return rows.length === 2
+		&& rows[0].name === "big"
+		&& Math.abs(rows[0].share - 0.8) < 1e-9
+		&& rows[1].name === "small"
+		&& Math.abs(rows[1].share - 0.2) < 1e-9;
+})());
+check("tooltip header carries the year and day", (() => {
+	const label = exports.dateFullLabel("2026-11-23");
+	return label.includes("2026") && label.includes("23");
+})());
 check("all six palettes: 5 cells, shared level-0 gray", (() => {
 	const names = ["green", "blue", "orange", "red", "purple", "teal"];
 	if (Object.keys(exports.COLOR_SCHEMES).length !== names.length) return false;
