@@ -25,9 +25,18 @@ GitHub 风格自然年热力图：覆盖所选自然年 1月–12月（`‹ 2026
 ### 共同特性 / Shared
 
 - 🔀 **年 / 月切换**：标题行里的分段按钮即时切换视图（在 `‹ ›` 步进器右边，跟着它一起管当前视图）；`刷新` 与 **⚙** 在行的最右端。
-- 🎨 **六套配色**：绿色（经典 GitHub 风格）、蓝色、橙色、红色、紫色、青色，点卡片上的 **⚙** 切换（见下）；颜色按**绝对阈值**分档（按天 token 数，非相对排名）：0 / <1M / 1M–10M / 10M–100M / ≥100M 共 5 级，卡片右下角图例悬停显示各档范围；61M/天 显示为第 3 级。悬停任意格子（年视图的 10px 格子或月视图的日期格）显示日期与精确 token 数。
+- 🎨 **六套配色**：绿色（经典 GitHub 风格）、蓝色、橙色、红色、紫色、青色，点卡片上的 **⚙** 切换（见下）；颜色按**绝对阈值**分档（按天 token 数，非相对排名）：0 / <1M / 1M–10M / 10M–100M / ≥100M 共 5 级，卡片右下角图例悬停显示各档范围；61M/天 显示为第 3 级。悬停或聚焦任意格子（年视图的 10px 格子或月视图的日期格）弹出**明细浮层**：完整日期、精确 token 数、输入/输出/缓存拆分与当天各模型的用量占比（见下）。
 - 🔢 **统计行**（与标题同一行）：今日 / 本月 / 累计，悬停显示完整数值；本月/累计与当前视图无关，始终是实时值。
 - 🔄 自动每 5 分钟刷新，窗口重新可见时也会刷新；行尾可手动刷新。
+
+### 单元格明细 / Cell detail
+
+![单元格用量明细浮层](docs/用量明细浮层.jpg)
+
+- 浮层里是当天带年份的完整日期、总 token、输入 / 输出 / 缓存读 / 缓存写的拆分，以及按用量降序的分模型明细（token 数与占比；非零但不足 1% 显示 `<1%`）。
+- 浮层会**驻留**：离开格子 160ms 后才消失，把指针移进浮层就取消隐藏，所以模型多的时候可以滚着看完（超过 8 行出现滚动条）；切换格子时列表重新从顶部开始。页面滚动或缩放会直接收起浮层。
+- 键盘同样可用：整张热力图只占**一个** tab 停靠点，左右方向键按天、上下方向键按周移动焦点，聚焦的格子弹出同一个浮层，`Esc` 关闭。
+- 模型名比行宽时才会往返滚动（约 22px/s、单程 3–14s），并且尊重 `prefers-reduced-motion`。
 
 ### 卡片设置 / In-card settings
 
@@ -91,7 +100,7 @@ dsh plugin --profile web remove @kidli1412/dsh-token-heatmap
   3. **键盘可达**：年视图 371 个格子不做 371 个 tab 停靠点，而是 roving tabindex——整个热力图一个 tab 停靠点，方向键按天（左右）/ 按周（上下）移动焦点，聚焦的格子弹出同一个浮层，`Esc` 关闭；每格的 `aria-label` 仍是"日期 · N tokens"。
   4. **渲染小优化**：`data.days` 原来在渲染里被遍历 5 次（`minYear` / `minMonth` / `todayTokens` / `monthTokens` / `dayMap`），现在 `buildDayDetails()` 一次遍历同时产出导航边界、今日/本月合计、`tokensByDay` 与浮层用的 `details`。
   5. **0.2.3 激活修复**：见上面的「DSH 0.2.3」条目——`ctx.root?.loader` 改为 `loaderOf(ctx)`（try/catch），拿不到 Loader 就跳过 `loader.await()` 直接跑 `rescueRemovedSettingsDocument()`；`scripts/settings-smoke.mjs` 增了一个 `root` getter 抛错的回归用例（正是 0.2.3 的行为）。
-  6. **回归防线**：`scripts/smoke.mjs` 覆盖 `buildDayDetails`（单次遍历的边界、今日/本月合计、日期映射）、`modelRows`（降序、占比、脏数据丢弃）、`dateFullLabel`；浮层本身用 headless Chrome 悬停真实格子做了实机验证（日期 / 合计 / 拆分 / 分模型 / 占比全部正确，截图见 `temp/tooltip-full.png`）。
+  6. **回归防线**：`scripts/smoke.mjs` 覆盖 `buildDayDetails`（单次遍历的边界、今日/本月合计、日期映射）、`modelRows`（降序、占比、脏数据丢弃）、`dateFullLabel`；浮层本身用 headless Chrome 悬停真实格子做了实机验证（日期 / 合计 / 拆分 / 分模型 / 占比全部正确，截图见 `docs/用量明细浮层.jpg`，由 `scripts/docs-screenshot-tooltip.mjs` 生成）。
 - **0.5.0（DSH 0.2.0 适配）**：DSH 0.2.0 换了三套契约，宿主兼容闸门会**直接拒绝挂载**声明不符的 bundle（现象：插件在市场里显示"不兼容"、`rows: []`、hero 屏上什么都没有）——
   1. **宿主要求必须落在 0.2.0 线上**：闸门逐条比对 `peerDependencies` 里的 `@deepseek-ai/dsh*` 与运行时版本（`semver.satisfies(..., { includePrerelease: true })`），`^0.1.2-rc.1` 不满足 `0.2.0-rc.2`，因此本版把 `engines.dsh` 与 9 个宿主 peer 一起提到 `^0.2.0-rc.2`（并把宿主包标为 optional peer，见上）。
   2. **设置模型重做**：0.1.x 的"插件自建 settings namespace + `settings.register(ns, schema)`"没了，`settings.get(ns)` 也没了。现在**插件导出的 `Config`（schemastery）就是设置表单**，以 **profile entry id**（bundle patch 里的 `id: token-heatmap`）为键；Host 侧读别人用 `settings.describe()`（`serveConfig()` 已改，否则配置端点会静默回默认值）、写自己用 `settings.update(ns, patch)`，浏览器端用 `ctx.configForms.get("token-heatmap")`（`getSnapshot` / `subscribe` / `set`），旧的 `ctx.settingsScope.bind({namespace})` 已从客户端消失。卡片 ⚙ 面板的 UI 与"点击即时生效"完全不变。
