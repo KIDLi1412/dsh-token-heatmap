@@ -146,6 +146,26 @@ assert.deepEqual(routes.map((route) => [route.kind, route.path]), [
 	["exact", CONFIG_PATH]
 ], "the body must register exactly the two exact routes");
 
+// ---- Cordis 4.2 (DSH 0.2.3+) throws on an undeclared service -------------
+// The context proxy throws synchronously for a service the fiber did not
+// declare through `inject`, so `ctx.root?.loader` cannot absorb it and 0.5.5
+// died at activation with `cannot get property "root" without inject`. The body
+// must treat an unreadable Loader exactly like an absent one.
+const strictRoutes = [];
+const strictCtx = {
+	get: (key) => (key === "settings" ? { describe: () => [], update: () => Promise.resolve() } : void 0),
+	logger: { info: () => {}, warn: () => {} },
+	effect: (fn) => { fn(); return () => {}; },
+	on: () => () => {},
+	webServer: { register: (route) => { strictRoutes.push(route); return () => {}; } },
+	settings: { describe: () => [], update: () => Promise.resolve() }
+};
+Object.defineProperty(strictCtx, "root", {
+	get() { throw new Error('cannot get property "root" without inject'); }
+});
+assert.doesNotThrow(() => apply(strictCtx), "a host whose context throws on `root` must still activate");
+assert.deepEqual(strictRoutes.map((route) => route.path), [USAGE_PATH, CONFIG_PATH], "both routes must still register on a strict cordis");
+
 // ---- removed settings.yaml rescue ---------------------------------------
 // DSH 0.2.0 imported the removed `settings.yaml` sections keyed by entry id,
 // but skipped ours while the bundle was refused for incompatible peers. The
